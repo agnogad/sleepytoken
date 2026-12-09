@@ -290,7 +290,9 @@ fn real_main(cli: Cli) -> Result<()> {
                     std::thread::sleep(Duration::from_millis(ms as u64));
                 }
                 events::show(e);
-                let _ = std::io::stdout().flush();
+                if let Err(err) = std::io::stdout().flush() {
+                    eprintln!("sleepytoken: stdout flush failed: {err}");
+                }
             }
             Ok(())
         }

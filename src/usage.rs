@@ -121,7 +121,9 @@ fn claude(agent: &Agent) -> Usage {
                 continue;
             }
             let text = message_text(line);
-            if text.len() > 400 || !matcher.hit(&text, false, text.len() as u64) {
+            if text.len() > 400
+                || !matcher.hit(&text, limits::ExitStatus::Failed, text.len() as u64)
+            {
                 continue;
             }
             if let Some(reset) = limits::parse_reset(&text, now)
@@ -149,6 +151,37 @@ fn message_text(line: &str) -> String {
             .collect::<Vec<_>>()
             .join(" "),
         _ => String::new(),
+    }
+}
+
+pub fn usage_line(agent: &crate::agents::Agent, usage: &Usage) -> String {
+    let now = Local::now();
+    if let Some(until) = usage.blocked_until.filter(|u| *u > now) {
+        return format!(
+            "{} {}",
+            crate::ui::bar(Some(0.0), 12),
+            crate::ui::moon(&format!("at its limit until {}", until.format("%H:%M")))
+        );
+    }
+    match usage.left_percent {
+        Some(left) => {
+            let mut s = format!("{} {:>3.0}% left", crate::ui::bar(Some(left), 12), left);
+            if let Some(r) = usage.resets_at {
+                s.push_str(&crate::ui::dim(&format!(" · resets {}", r.format("%H:%M"))));
+            }
+            if let Some(w) = usage.weekly_left_percent {
+                s.push_str(&crate::ui::dim(&format!(" · week {w:.0}% left")));
+            }
+            s
+        }
+        None => format!(
+            "{} {}",
+            crate::ui::dim("············"),
+            crate::ui::dim(&format!(
+                "no usage report · runs until {} says stop",
+                agent.name
+            ))
+        ),
     }
 }
 

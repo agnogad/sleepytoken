@@ -264,7 +264,9 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
         if exclude.is_file() {
             let info = git_dir(&task.dir).map(|g| g.join("info/exclude"));
             if let Some(info) = info {
-                let _ = std::fs::create_dir_all(info.parent().unwrap_or(Path::new(".")));
+                if let Err(err) = std::fs::create_dir_all(info.parent().unwrap_or(Path::new("."))) {
+                    eprintln!("sleepytoken: failed to create git exclude dir: {err}");
+                }
                 let mut text = std::fs::read_to_string(&info).unwrap_or_default();
                 for name in [
                     "TASK.md",
@@ -279,7 +281,9 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
                         text.push('\n');
                     }
                 }
-                let _ = std::fs::write(info, text);
+                if let Err(err) = std::fs::write(&info, text) {
+                    eprintln!("sleepytoken: failed to update {}: {err}", info.display());
+                }
             }
         }
     }
@@ -293,8 +297,10 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
             Duration::from_secs(20),
         )
         .is_some_and(|o| o.ok);
-        if ok {
-            let _ = std::fs::write(task.dir.join(".git/info/exclude"), ".sleepytoken/\n");
+        if ok
+            && let Err(err) = std::fs::write(task.dir.join(".git/info/exclude"), ".sleepytoken/\n")
+        {
+            eprintln!("sleepytoken: failed to write .git/info/exclude: {err}");
         }
     }
     Ok(())
@@ -348,7 +354,34 @@ pub fn note_stop(dir: &Path, agent: &str, why: &str, last_words: &str) {
     if !last_words.is_empty() {
         text.push_str(&format!("\nIts last output: \"{last_words}\"\n"));
     }
-    let _ = std::fs::write(dir.join("NOTES.md"), text);
+    let notes_path = dir.join("NOTES.md");
+    if let Err(err) = std::fs::write(&notes_path, text) {
+        eprintln!(
+            "sleepytoken: failed to write {}: {err}",
+            notes_path.display()
+        );
+    }
+}
+
+pub fn queue_path() -> PathBuf {
+    util::state_dir().join("queue.md")
+}
+
+pub fn take_queue() -> Vec<String> {
+    let path = queue_path();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let items: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("- ").map(str::trim))
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    if !items.is_empty()
+        && let Err(err) = std::fs::write(&path, "")
+    {
+        eprintln!("sleepytoken: failed to clear {}: {err}", path.display());
+    }
+    items
 }
 
 fn git_dir(worktree: &Path) -> Option<PathBuf> {

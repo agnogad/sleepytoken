@@ -16,6 +16,12 @@ pub const COMMON_PATTERNS: &[&str] = &[
     r"\b429\b",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitStatus {
+    Ok,
+    Failed,
+}
+
 pub struct Matcher {
     patterns: Vec<Regex>,
 }
@@ -24,7 +30,7 @@ impl Matcher {
     pub fn new(extra: &[String]) -> Matcher {
         let mut patterns: Vec<Regex> = COMMON_PATTERNS
             .iter()
-            .map(|p| Regex::new(p).expect("built-in pattern"))
+            .filter_map(|p| Regex::new(p).ok())
             .collect();
         for p in extra {
             if let Ok(re) = Regex::new(p) {
@@ -34,8 +40,8 @@ impl Matcher {
         Matcher { patterns }
     }
 
-    pub fn hit(&self, tail: &str, exit_ok: bool, total_len: u64) -> bool {
-        if exit_ok && total_len > 4096 {
+    pub fn hit(&self, tail: &str, exit: ExitStatus, total_len: u64) -> bool {
+        if exit == ExitStatus::Ok && total_len > 4096 {
             return false;
         }
         let window = last_chars(tail, 3000);
@@ -54,18 +60,18 @@ fn last_chars(text: &str, n: usize) -> &str {
     &text[start..]
 }
 
-fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).expect("built-in pattern"))
+fn re(cell: &'static OnceLock<Option<Regex>>, pattern: &str) -> Option<&'static Regex> {
+    cell.get_or_init(|| Regex::new(pattern).ok()).as_ref()
 }
 
 pub fn parse_reset(text: &str, now: DateTime<Local>) -> Option<DateTime<Local>> {
     let text = last_chars(text, 3000);
-    static EPOCH: OnceLock<Regex> = OnceLock::new();
-    static IN: OnceLock<Regex> = OnceLock::new();
-    static PART: OnceLock<Regex> = OnceLock::new();
-    static CLOCK: OnceLock<Regex> = OnceLock::new();
+    static EPOCH: OnceLock<Option<Regex>> = OnceLock::new();
+    static IN: OnceLock<Option<Regex>> = OnceLock::new();
+    static PART: OnceLock<Option<Regex>> = OnceLock::new();
+    static CLOCK: OnceLock<Option<Regex>> = OnceLock::new();
 
-    let epoch = re(&EPOCH, r#"(?:\||resets?_at"?\s*[:=]\s*)(\d{10})\b"#);
+    let epoch = re(&EPOCH, r#"(?:\||resets?_at"?\s*[:=]\s*)(\d{10})\b"#)?;
     if let Some(c) = epoch.captures_iter(text).last() {
         let secs: i64 = c[1].parse().ok()?;
         return Local.timestamp_opt(secs, 0).single();
@@ -74,12 +80,12 @@ pub fn parse_reset(text: &str, now: DateTime<Local>) -> Option<DateTime<Local>> 
     let within = re(
         &IN,
         r"(?i)(?:try again in|resets? in|available in|retry in|wait)\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)",
-    );
+    )?;
     if let Some(c) = within.captures_iter(text).last() {
         let part = re(
             &PART,
             r"(?i)(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b",
-        );
+        )?;
         let mut total = Duration::zero();
         for p in part.captures_iter(&c[1]) {
             let n: i64 = p[1].parse().unwrap_or(0);
@@ -99,7 +105,7 @@ pub fn parse_reset(text: &str, now: DateTime<Local>) -> Option<DateTime<Local>> 
     let clock = re(
         &CLOCK,
         r"(?i)(?:resets?|reset at|try again at|available at|until)\s+(?:on\s+)?(?:at\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+\d{4})?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?",
-    );
+    )?;
     let c = clock.captures_iter(text).last()?;
     let mut hour: u32 = c[3].parse().ok()?;
     let minute: u32 = c.get(4).map_or(Some(0), |m| m.as_str().parse().ok())?;
@@ -154,26 +160,30 @@ mod tests {
     #[test]
     fn detects_limits_only_near_the_end_or_on_failure() {
         let m = Matcher::new(&[]);
-        assert!(m.hit("Claude AI usage limit reached|1796000000", false, 40));
+        assert!(m.hit(
+            "Claude AI usage limit reached|1796000000",
+            ExitStatus::Failed,
+            40
+        ));
         assert!(m.hit(
             "You've hit your limit · resets 3am (Europe/Istanbul)",
-            false,
+            ExitStatus::Failed,
             60
         ));
-        assert!(m.hit("Error: 429 Too Many Requests", false, 30));
-        assert!(m.hit("You've hit your monthly spend limit · your Fable limit resets Nov 25 at 9am (Europe/Istanbul). Switch to another model to continue.", false, 120));
-        assert!(!m.hit("all done", false, 8));
+        assert!(m.hit("Error: 429 Too Many Requests", ExitStatus::Failed, 30));
+        assert!(m.hit("You've hit your monthly spend limit · your Fable limit resets Nov 25 at 9am (Europe/Istanbul). Switch to another model to continue.", ExitStatus::Failed, 120));
+        assert!(!m.hit("all done", ExitStatus::Failed, 8));
         let long = format!(
             "{}\nadded a rate limiter, fixed usage limit docs",
             "x".repeat(5000)
         );
-        assert!(!m.hit(&long, true, long.len() as u64));
+        assert!(!m.hit(&long, ExitStatus::Ok, long.len() as u64));
     }
 
     #[test]
     fn custom_patterns() {
         let m = Matcher::new(&["out of juice".to_string()]);
-        assert!(m.hit("agent: out of juice", false, 20));
+        assert!(m.hit("agent: out of juice", ExitStatus::Failed, 20));
     }
 
     #[test]

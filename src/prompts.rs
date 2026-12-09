@@ -58,11 +58,18 @@ Write every round, questions and answers, to GRILL.md. Then write SPEC.md: the g
     )
 }
 
-pub fn build(kind: &str, continuing: bool) -> String {
-    let resume = if continuing {
-        "Another agent already worked on this and stopped (usually at its usage limit). Read NOTES.md first and continue from where it stopped; do not start over.\n\n"
-    } else {
-        ""
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildMode {
+    Fresh,
+    Continuing,
+}
+
+pub fn build(kind: &str, mode: BuildMode) -> String {
+    let resume = match mode {
+        BuildMode::Continuing => {
+            "Another agent already worked on this and stopped (usually at its usage limit). Read NOTES.md first and continue from where it stopped; do not start over.\n\n"
+        }
+        BuildMode::Fresh => "",
     };
     let work = match kind {
         "research" => {
@@ -92,8 +99,8 @@ mod tests {
     fn prompts_carry_the_rules() {
         assert!(grill("build").contains("never guess"));
         assert!(grill("build").contains("Never git push"));
-        assert!(build("fix", true).starts_with("Another agent"));
-        assert!(build("research", false).contains("REPORT.md"));
+        assert!(build("fix", BuildMode::Continuing).starts_with("Another agent"));
+        assert!(build("research", BuildMode::Fresh).contains("REPORT.md"));
         assert!(pick(&[], 3, &["a".into()]).contains("already picked"));
     }
 }

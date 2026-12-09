@@ -91,7 +91,12 @@ pub fn invoke(
     let Some(status) = status else {
         return Outcome::Timeout;
     };
-    if matcher.hit(&tail, status.success(), written) {
+    let exit = if status.success() {
+        limits::ExitStatus::Ok
+    } else {
+        limits::ExitStatus::Failed
+    };
+    if matcher.hit(&tail, exit, written) {
         return Outcome::Limit(limits::parse_reset(&tail, Local::now()));
     }
     if status.success() {

@@ -218,6 +218,24 @@ mod tests {
     }
 
     #[test]
+    fn every_redaction_pattern_hides_its_secret() {
+        for secret in [
+            "sk-abcdefghijklmnopqrstuv",
+            "ghp_abcdefghijklmnopqrstuvwxyz",
+            "xoxb-1234567890abc",
+            "AKIAABCDEFGHIJKLMNOP",
+            "AIzaabcdefghijklmnopqrstuvwxyz0123456",
+            "Bearer abcdefghijklmnopqrstuv",
+            "password: hunter2hunter2",
+            "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlq",
+            "a.b@example.com",
+        ] {
+            let out = redact(&format!("x {secret} y"));
+            assert!(!out.contains(secret), "{secret} survived: {out}");
+        }
+    }
+
+    #[test]
     fn merges_repeats_and_prefers_recent() {
         let items = vec![
             item(

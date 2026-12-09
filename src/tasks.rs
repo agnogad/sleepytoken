@@ -264,9 +264,9 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
         if exclude.is_file() {
             let info = git_dir(&task.dir).map(|g| g.join("info/exclude"));
             if let Some(info) = info {
-                if let Err(err) = std::fs::create_dir_all(info.parent().unwrap_or(Path::new("."))) {
-                    eprintln!("sleepytoken: failed to create git exclude dir: {err}");
-                }
+                drop(std::fs::create_dir_all(
+                    info.parent().unwrap_or(Path::new(".")),
+                ));
                 let mut text = std::fs::read_to_string(&info).unwrap_or_default();
                 for name in [
                     "TASK.md",
@@ -282,7 +282,7 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
                     }
                 }
                 if let Err(err) = std::fs::write(&info, text) {
-                    eprintln!("sleepytoken: failed to update {}: {err}", info.display());
+                    crate::ui::fail(&format!("failed to update {}: {err}", info.display()));
                 }
             }
         }
@@ -300,7 +300,7 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
         if ok
             && let Err(err) = std::fs::write(task.dir.join(".git/info/exclude"), ".sleepytoken/\n")
         {
-            eprintln!("sleepytoken: failed to write .git/info/exclude: {err}");
+            crate::ui::fail(&format!("failed to write .git/info/exclude: {err}"));
         }
     }
     Ok(())
@@ -356,10 +356,7 @@ pub fn note_stop(dir: &Path, agent: &str, why: &str, last_words: &str) {
     }
     let notes_path = dir.join("NOTES.md");
     if let Err(err) = std::fs::write(&notes_path, text) {
-        eprintln!(
-            "sleepytoken: failed to write {}: {err}",
-            notes_path.display()
-        );
+        crate::ui::fail(&format!("failed to write {}: {err}", notes_path.display()));
     }
 }
 
@@ -379,7 +376,7 @@ pub fn take_queue() -> Vec<String> {
     if !items.is_empty()
         && let Err(err) = std::fs::write(&path, "")
     {
-        eprintln!("sleepytoken: failed to clear {}: {err}", path.display());
+        crate::ui::fail(&format!("failed to clear {}: {err}", path.display()));
     }
     items
 }

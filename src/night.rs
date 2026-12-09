@@ -58,7 +58,7 @@ fn refresh_report(shared: &Mutex<Shared>, night: &Path) {
     let s = shared.lock().unwrap_or_else(|e| e.into_inner());
     save(night, &s.tasks);
     if let Err(err) = report::write(night, &s.tasks, &s.agents, s.start, Local::now()) {
-        eprintln!("sleepytoken: failed to write report: {err}");
+        ui::fail(&format!("failed to write report: {err}"));
     }
 }
 
@@ -207,9 +207,7 @@ pub fn run(cfg: &Config, opts: Options) -> Result<()> {
                 ui::dim(&format!("· {} ×{}", c.sources.join(", "), c.mentions))
             );
         }
-        if let Err(err) = std::fs::remove_dir_all(&night) {
-            eprintln!("sleepytoken: failed to remove {}: {err}", night.display());
-        }
+        drop(std::fs::remove_dir_all(&night));
         return Ok(());
     }
 
@@ -404,7 +402,7 @@ fn save(night: &Path, tasks: &[Task]) {
     if let Ok(text) = serde_json::to_string_pretty(tasks)
         && let Err(err) = std::fs::write(night.join("tasks.json"), text)
     {
-        eprintln!("sleepytoken: failed to write tasks.json: {err}");
+        ui::fail(&format!("failed to write tasks.json: {err}"));
     }
 }
 
